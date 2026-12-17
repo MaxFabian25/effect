@@ -479,18 +479,23 @@ const phrasing: ReadonlySet<string> = new Set([
   "var"
 ])
 
+type ContentSource<N> =
+  | { readonly kind: "reference"; readonly consulted: Set<N> }
+  | { readonly kind: "label"; readonly control: N; readonly consulted: Set<N> | undefined }
+
 /** The text an element contributes as content: its text, with hidden parts and controls left out. */
 const contentText = <N>(
   index: Index<N>,
   node: N,
-  skip: N | undefined,
-  includeHidden: boolean
+  source?: ContentSource<N>
 ): string => {
   const { reader } = index
   const text = reader.text(node)
   if (text !== undefined) return text
-  if (!reader.isElement(node) || node === skip) return ""
-  if (!includeHidden && isHidden(reader, node)) return ""
+  if (!reader.isElement(node)) return ""
+  if (source?.kind === "label" && (node === source.control || source.consulted?.has(node))) return ""
+  if (source?.kind !== "reference" && isHidden(reader, node)) return ""
+  source?.consulted?.add(node)
   const tag = reader.tag(node)
   if (tag === "br") return " "
   if (tag === "img") return reader.attr(node, "alt") ?? ""
@@ -498,17 +503,36 @@ const contentText = <N>(
   const label = reader.attr(node, "aria-label")
   const inner = label !== undefined && label.trim() !== ""
     ? label
-    : reader.children(node).map((child) => contentText(index, child, skip, includeHidden)).join("")
+    : reader.children(node).map((child) => contentText(index, child, source)).join("")
   return phrasing.has(tag) ? inner : ` ${inner} `
 }
 
-const textOfIds = <N>(index: Index<N>, ids: string): string =>
-  normalize(
+const textOfLabels = <N>(index: Index<N>, control: N, consulted?: Set<N>): string => {
+  const labels = index.labels.get(control)
+  if (labels === undefined) return ""
+  return normalize(
+    labels.map((label) => contentText(index, label, { kind: "label", control, consulted })).join(" ")
+  )
+}
+
+const textOfIds = <N>(index: Index<N>, ids: string): string => {
+  const { reader } = index
+  const consulted = new Set<N>()
+  return normalize(
     ids.trim().split(/\s+/).map((id) => {
       const node = index.byId.get(id)
-      return node === undefined ? "" : contentText(index, node, undefined, true)
+      if (node === undefined) return ""
+      if (reader.tag(node) === "input") {
+        const type = reader.attr(node, "type")?.toLowerCase()
+        if (type === "checkbox" || type === "radio") {
+          return reader.attr(node, "aria-label")?.trim() || textOfLabels(index, node, consulted) ||
+            reader.attr(node, "title") || ""
+        }
+      }
+      return contentText(index, node, { kind: "reference", consulted })
     }).join(" ")
   )
+}
 
 const firstChildText = <N>(
   index: Index<N>,
@@ -518,7 +542,7 @@ const firstChildText = <N>(
   const child = index.reader.children(node).find((c) => index.reader.isElement(c) && index.reader.tag(c) === tag)
   return child === undefined
     ? undefined
-    : normalize(contentText(index, child, undefined, false))
+    : normalize(contentText(index, child))
 }
 
 const computeName = <N>(index: Index<N>, entry: Entry<N>): string => {
@@ -545,13 +569,8 @@ const computeName = <N>(index: Index<N>, entry: Entry<N>): string => {
   if (tag === "input" && type === "image") {
     return normalize(reader.attr(node, "alt") ?? "")
   }
-  const labels = index.labels.get(node)
-  if (labels !== undefined) {
-    const fromLabels = normalize(
-      labels.map((l) => contentText(index, l, node, false)).join(" ")
-    )
-    if (fromLabels !== "") return fromLabels
-  }
+  const fromLabels = textOfLabels(index, node)
+  if (fromLabels !== "") return fromLabels
   if (tag === "img" || tag === "area") {
     const alt = reader.attr(node, "alt")
     if (alt !== undefined && alt.trim() !== "") return normalize(alt)
@@ -569,7 +588,7 @@ const computeName = <N>(index: Index<N>, entry: Entry<N>): string => {
     if (caption !== undefined && caption !== "") return caption
   }
   if (entry.role !== undefined && nameFromContent.has(entry.role)) {
-    const content = normalize(contentText(index, node, undefined, false))
+    const content = normalize(contentText(index, node))
     if (content !== "") return content
   }
   const title = reader.attr(node, "title")

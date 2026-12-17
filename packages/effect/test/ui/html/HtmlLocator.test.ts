@@ -464,6 +464,28 @@ describe("HtmlLocator", () => {
       assert.strictEqual(HtmlLocator.getByRole(tree, "button", { name: "Edit" }), other)
     })
 
+    it("aria-labelledby stops at the referenced checkbox even when it points back", () => {
+      const container = document.createElement("div")
+      container.innerHTML = `
+        <button id="edit" aria-labelledby="edit daily">Edit</button>
+        <input id="daily" type="checkbox" aria-labelledby="edit" aria-label="Daily digest">`
+      assert.strictEqual(HtmlLocator.getByRole(container, "button", { name: "Edit Daily digest" }).id, "edit")
+      assert.strictEqual(HtmlLocator.getByRole(container, "checkbox", { name: "Edit" }).id, "daily")
+    })
+
+    it("uses only the parts of a checkbox label not read by an earlier reference", () => {
+      const container = document.createElement("div")
+      container.innerHTML = `
+        <label id="caption" for="daily">Daily</label>
+        <label for="daily">digest</label>
+        <input id="daily" type="checkbox">
+        <span id="other">Daily</span>
+        <button id="shared" aria-labelledby="caption daily">Edit</button>
+        <button id="separate" aria-labelledby="other daily">Edit</button>`
+      assert.strictEqual(HtmlLocator.getByRole(container, "button", { name: "Daily digest" }).id, "shared")
+      assert.strictEqual(HtmlLocator.getByRole(container, "button", { name: "Daily Daily digest" }).id, "separate")
+    })
+
     it("getByRole lists what's there when nothing matches", () => {
       const tree = el(
         "div",
