@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "@effect/vitest"
+import { assert, describe, expect, it } from "@effect/vitest"
 import { Effect } from "effect"
 import type { Html } from "effect/ui/html"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
@@ -429,6 +429,39 @@ describe("HtmlLocator", () => {
       expect(
         HtmlLocator.queryAllByRole(container, "button").map((node) => HtmlLocator.nameOf(container, node))
       ).toEqual(["Theme", "Mute", "Help", "Reset", "Start later"])
+    })
+
+    it("aria-labelledby uses checkbox and radio names, not their values", () => {
+      const container = document.createElement("div")
+      container.innerHTML = `
+        <input id="daily" type="checkbox" value="d"><label for="daily">Daily digest</label>
+        <input id="weekly" type="checkbox" value="w" aria-label="Weekly summary"><label for="weekly">Weekly</label>
+        <input id="email" type="radio" value="e"><label for="email">Email</label>
+        <button id="toggle-daily" aria-labelledby="daily">Toggle</button>
+        <button id="toggle-weekly" aria-labelledby="weekly">Toggle</button>
+        <button id="toggle-email" aria-labelledby="email">Toggle</button>`
+      const buttonId = (name: string) => HtmlLocator.getByRole(container, "button", { name }).id
+      assert.strictEqual(buttonId("Daily digest"), "toggle-daily")
+      assert.strictEqual(buttonId("Weekly summary"), "toggle-weekly")
+      assert.strictEqual(buttonId("Email"), "toggle-email")
+      for (const name of ["d", "w", "e", "Toggle"]) {
+        assert.deepStrictEqual(HtmlLocator.queryAllByRole(container, "button", { name }), [])
+      }
+    })
+
+    it("aria-labelledby combines a button's own text and a checkbox name in ID order", () => {
+      const edit = el("button", { id: "edit", "aria-labelledby": "edit daily" }, text("Edit"))
+      const other = el("button", {}, text("Edit"))
+      const tree = el(
+        "div",
+        {},
+        el("input", { id: "daily", type: "checkbox" }),
+        el("label", { for: "daily" }, text("Daily digest")),
+        edit,
+        other
+      )
+      assert.strictEqual(HtmlLocator.getByRole(tree, "button", { name: "Edit Daily digest" }), edit)
+      assert.strictEqual(HtmlLocator.getByRole(tree, "button", { name: "Edit" }), other)
     })
 
     it("getByRole lists what's there when nothing matches", () => {
