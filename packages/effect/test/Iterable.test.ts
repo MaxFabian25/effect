@@ -386,6 +386,26 @@ describe("Iterable", () => {
     deepStrictEqual(toArray(Iter.filter(["a", "b", "c"], (_, i) => i % 2 === 0)), ["a", "c"])
   })
 
+  it("filter closes the source when iteration stops early", () => {
+    let closed = false
+    function* source() {
+      try {
+        yield 11
+        yield 22
+        throw new Error("Read past the first match")
+      } finally {
+        closed = true
+      }
+    }
+    let first: number | undefined
+    for (const n of Iter.filter(source(), (n) => n > 11)) {
+      first = n
+      break
+    }
+    strictEqual(first, 22)
+    assertTrue(closed)
+  })
+
   it("filterMap", () => {
     const f = (n: number) => (n % 2 === 0 ? Result.failVoid : Result.succeed(n))
     deepStrictEqual(pipe([1, 2, 3], Iter.filterMap(f), toArray), [1, 3])
